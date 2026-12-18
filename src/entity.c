@@ -293,6 +293,9 @@ void fightMonster(Entity* mon, Player* p,
     /* удар героя */
     int dmg = calcDamage(p->attack, mon->defense);
     mon->hp -= dmg;
+    if (dmg > p->stats.max_damage_dealt)
+    p->stats.max_damage_dealt = dmg;       /* новый рекорд урона */
+    
     sprintf(event, "Ты ударил %s на %d (у него %d HP).",
         mon->is_boss ? "БОССА" : "монстра",
         dmg, mon->hp < 0 ? 0 : mon->hp);
@@ -301,6 +304,7 @@ void fightMonster(Entity* mon, Player* p,
     {
         mon->is_alive = 0;
         p->gold += mon->gold_reward;
+        p->stats.monsters_killed++;              /* +1 монстр */
         char buf[128];
         sprintf(buf, " %s повержен! +%d золота.",
             mon->is_boss ? "БОСС" : "Монстр",
@@ -329,6 +333,9 @@ void fightMonster(Entity* mon, Player* p,
     /* ответ монстра */
     int back = calcDamage(mon->attack, p->defense);
     p->hp -= back;
+    if (back > p->stats.max_damage_taken)
+    p->stats.max_damage_taken = back;       /* новый рекорд полученного */
+    
     char buf[128];
     sprintf(buf, " %s бьёт в ответ на %d (HP: %d).",
         mon->is_boss ? "БОСС" : "Монстр", back, p->hp < 0 ? 0 : p->hp);
@@ -352,6 +359,7 @@ void interactWithEntity(EntityList* list, Entity* e,
         if (e->hp <= 0)
         {
             e->is_alive = 0;
+            p->stats.resources_collected++;
             char inv[128];
             addToInventory(p, e->drop_item_id, itemNames, inv);
             sprintf(event, "Разрушено (%d урона). %s", dmg, inv);
@@ -382,6 +390,7 @@ void interactWithEntity(EntityList* list, Entity* e,
             p->stamina += healed_st;
         }
         e->is_alive = 0;
+        p->stats.heals_collected++;
         sprintf(event, "Аптечка: +%d HP, +%d выносливости.",
             healed_hp, healed_st);
         break;
