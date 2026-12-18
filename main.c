@@ -638,6 +638,56 @@ void generateFloor(Map* m, int floor_num)
     (void)floor_num; // параметр оставлен для расширения
 }
 
+void printMap(Map* m, int floor_num)
+// Рисует карту на экране. Герой рисуется поверх клетки (не затирая её)
+{
+    system("cls");
+    printf("=== Башня, этаж: %d ===\n", floor_num);
+    if (m->mirror_active)
+        printf("Зеркало активно. Найди переключатель S, чтобы убрать стену.\n");
+    else
+        printf("Зеркало разрушено — можешь ходить по всей карте.\n");
+
+    for (int y = 0; y < m->height; y++)
+    {
+        for (int x = 0; x < m->width; x++)
+        {
+            if (x == m->hero_x && y == m->hero_y)
+                putchar(HERO);          // герой рисуется поверх
+            else
+                putchar(m->cells[y][x]);
+        }
+        putchar('\n');
+    }
+    printf("W/A/S/D — движение, Q — домой (только на D)\n");
+}
+
+int canEnter(Map* m, int nx, int ny)
+// Проверяет: может ли герой войти в клетку (nx, ny)
+{
+    // границы (внешние стены)
+    if (nx <= 0 || ny <= 0 || nx >= m->width - 1 || ny >= m->height - 1)
+        return 0;
+
+    char c = m->cells[ny][nx];
+    // стены и препятствия непроходимы
+    if (c == WALL || c == TREE || c == ROCK) return 0;
+
+    // если зеркало ещё стоит — в чужую половину нельзя
+    if (m->mirror_active)
+    {
+        if (m->mirror_vertical)
+        {
+            if (nx >= m->mirror_pos) return 0;
+        }
+        else
+        {
+            if (ny >= m->mirror_pos) return 0;
+        }
+    }
+    return 1;
+}
+
 //выводим меню в отдельную функцию
 void main_menu()
 {
