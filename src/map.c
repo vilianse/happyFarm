@@ -332,6 +332,14 @@ static void tryFindRelic(Player* p)
     }
 }
 
+static void updatePlayTime(Player* p, time_t* last_tick)
+{
+    time_t now = time(NULL);
+    if (last_tick && *last_tick != 0)
+        p->stats.total_play_seconds += (long)difftime(now, *last_tick);
+    if (last_tick) *last_tick = now;
+}
+
 void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
     int* day, int* hour)
 {
@@ -344,6 +352,9 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
     {
         printf("[!] 02:00 ночи — пора спать.\n"); return;
     }
+
+    time_t last_tick = time(NULL);
+    time_t floor_start = last_tick;
 
     int floor_num = 1;
     int w = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
@@ -380,9 +391,13 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
             p->gold -= penalty;
             printf("\n>>> Герой падает без сил! -%d золота. Домой...\n",
                 penalty);
+            
             writeAdventureReport(start_day, floor_num,
                 collected_resources,
                 killed_monsters, 0);
+
+            updatePlayTime(p, &last_tick);
+            
             freeMap(m);
             *day = start_day + 1;
             *hour = 8;
@@ -417,6 +432,8 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
                 writeAdventureReport(start_day, floor_num,
                     collected_resources,
                     killed_monsters, 1);
+
+                updatePlayTime(p, &last_tick);
                 freeMap(m);
                 return;
             }
@@ -443,36 +460,40 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
             int tx = m->hero_x + dx;
             int ty = m->hero_y + dy;
             Entity* e = findEntityAt(m->entities, tx, ty);
-
+        
             p->stamina -= INTERACT_STAMINA;
             if (p->stamina < 0) p->stamina = 0;
-
+        
             int was_alive = e->is_alive;
             int was_heal = (e->type == ENT_HEAL);
             interactWithEntity(m->entities, e, p, floor_num, itemNames, event);
-
+        
             /* аптечка: герой шагает на клетку и подбирает */
             if (was_heal && was_alive && !e->is_alive)
             {
                 m->cells[ty][tx] = CELL_EMPTY;
                 m->hero_x = tx;
                 m->hero_y = ty;
+                p->stats.total_steps++;          /* <-- шаг на аптечку */
+                p->stats.heals_collected++;      /* <-- +1 аптечка */
                 continue;
             }
-
+        
             /* дерево/камень: герой остаётся на месте */
             if ((e->type == ENT_TREE || e->type == ENT_ROCK) &&
                 was_alive && !e->is_alive)
             {
                 collected_resources++;
+                p->stats.resources_collected++;  /* <-- +1 ресурс */
                 m->cells[ty][tx] = CELL_EMPTY;
             }
-
+        
             /* монстр/босс: если убит — убираем */
             if ((e->type == ENT_MONSTER || e->type == ENT_BOSS) &&
                 was_alive && !e->is_alive)
             {
                 killed_monsters++;
+                p->stats.monsters_killed++;      /* <-- +1 монстр */
                 m->cells[ty][tx] = CELL_EMPTY;
                 if (e->is_boss)
                 {
@@ -482,14 +503,16 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
             }
             continue;
         }
-
+        
         /* обычный ход */
         p->stamina -= STEP_STAMINA;
         if (p->stamina < 0) p->stamina = 0;
-
+        
+        p->stats.total_steps++;   /* <-- обычный шаг: MOVE_OK / MOVE_SWITCH / MOVE_UPSTAIRS */
+        
         if (r == MOVE_SWITCH)
             strcpy(event, "Переключатель! Зеркало исчезло.");
-
+        
         if (r == MOVE_UPSTAIRS)
         {
             int reward = GOLD_PER_FLOOR * floor_num;
@@ -498,9 +521,22 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
             if (*hour >= 24) { *hour %= 24; (*day)++; }
             p->stamina -= FLOOR_STAMINA;
             if (p->stamina < 0) p->stamina = 0;
-
+        
+            /* --- время этажа и рекорд скорости --- */
+            long elapsed = (long)difftime(time(NULL), floor_start);
+            if (p->stats.best_floor_time_sec == 0 ||
+                elapsed < p->stats.best_floor_time_sec)
+                p->stats.best_floor_time_sec = (int)elapsed;
+        
+            updatePlayTime(p, &last_tick);
+            floor_start = time(NULL);
+        
+            /* --- рекорд глубины --- */
+            if (floor_num > p->stats.max_floor_reached)
+                p->stats.max_floor_reached = floor_num;
+        
             sprintf(event, "Этаж %d! +%d золота.", floor_num + 1, reward);
-
+        
             floor_num++;
             freeMap(m);
             int nw = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
@@ -514,6 +550,12 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
                 m->mirror_active,
                 m->mirror_vertical,
                 m->mirror_pos);
+        
+            /* при переходе на новый этаж, если зеркало активное — зеркальные сущности */
+            if (m->mirror_active)
+                mirrorEntities(m->entities, m->width, m->height,
+                    m->mirror_vertical, m->mirror_pos);
+        
             /* реликвия из лабы 5 */
             tryFindRelic(p);
         }
