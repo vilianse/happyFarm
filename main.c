@@ -909,6 +909,7 @@ int main()
 	SetConsoleCP(65001);
 	SetConsoleOutputCP(65001);
 	SetConsoleTitleA("happy farm");// добавляем название консоли чтобы было прикольно, хотелось еще ее по центру сделать но там слишком много странного кода
+	srand((unsigned)time(NULL)); // инициализация генератора случайных чисел
 	loadItems("items.txt");
 	main_menu();
 }
