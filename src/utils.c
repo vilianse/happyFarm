@@ -94,3 +94,22 @@ void loadItems(const char* filename, char itemNames[][MAX_NAME_LEN])
     fclose(f);
     printf("[+] Загружено предметов из %s: %d\n", filename, i);
 }
+
+void writeAdventureReport(int start_day, int final_floor,
+    int resources, int monsters, int success)
+{
+    FILE* f = NULL;
+    if (fopen_s(&f, "diary.txt", "a") != 0 || !f)
+    {
+        printf("[!] Не удалось открыть diary.txt\n");
+        return;
+    }
+    fprintf(f, "\n=== Поход ===\n");
+    fprintf(f, "День начала: %d\n", start_day);
+    fprintf(f, "Достигнут этаж: %d\n", final_floor);
+    fprintf(f, "Добыто ресурсов: %d\n", resources);
+    fprintf(f, "Побеждено монстров: %d\n", monsters);
+    fprintf(f, "Исход: %s\n", success ? "Штатный выход" : "Обморок");
+    fprintf(f, "=============================\n");
+    fclose(f);
+}
