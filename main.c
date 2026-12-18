@@ -688,6 +688,44 @@ int canEnter(Map* m, int nx, int ny)
     return 1;
 }
 
+int heroOnDownStairs(Map* m)
+// Проверяет: стоит ли герой на лестнице вниз D
+{
+    return m->has_d && m->hero_x == m->d_x && m->hero_y == m->d_y;
+}
+
+int tryMove(Map* m, int dx, int dy, int* floor_num)
+// Пытается сдвинуть героя на (dx, dy)
+// Возвращает: 0 — обычный ход, 1 — переход на новый этаж по U
+{
+    int nx = m->hero_x + dx;
+    int ny = m->hero_y + dy;
+
+    if (!canEnter(m, nx, ny)) return 0; // клетка непроходима
+
+    char target = m->cells[ny][nx];
+
+    // наступил на переключатель — убираем зеркало
+    if (target == SWITCH)
+    {
+        removeMirror(m);
+        printf("\n>>> Переключатель щёлкнул! Зеркало исчезло.\n");
+    }
+
+    // обновляем координаты героя
+    m->hero_x = nx;
+    m->hero_y = ny;
+
+    // наступил на U — новый этаж
+    if (m->has_u && nx == m->u_x && ny == m->u_y)
+    {
+        (*floor_num)++;
+        return 1;
+    }
+
+    return 0;
+}
+
 //выводим меню в отдельную функцию
 void main_menu()
 {
