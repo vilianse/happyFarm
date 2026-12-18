@@ -2,6 +2,8 @@
 #include <locale.h> 
 #include <windows.h>
 #include <string.h>
+#include <stdlib.h>
+#include <time.h>
 
 
 // глобальные переменные для хранения текущего дня и часа
@@ -20,6 +22,34 @@ char item_names[MAX_ITEMS][MAX_NAME_LEN];
 
 // немного измененный массив инвентаря
 int inventory[MAX_ITEMS] = { 0, 2, 8, 5, 1, 8, 3, 5, 4, 2 };
+
+#define MAP_MIN_SIZE      5
+#define MAP_MAX_SIZE      30
+#define OBSTACLE_MIN_PCT  15
+#define OBSTACLE_MAX_PCT  30
+
+#define FLOOR        '.'
+#define WALL         '#'
+#define HERO         '@'
+#define DOWN_STAIRS  'D'
+#define UP_STAIRS    'U'
+#define TREE         'T'
+#define ROCK         'R'
+#define MIRROR_WALL  '|'   // вертикальная стена-разделитель
+#define MIRROR_WALL_H '-'  // горизонтальная стена-разделитель
+#define SWITCH       'S'   // переключатель, убирающий зеркало
+
+typedef struct {
+    char** cells;        // динамический двумерный массив (массив указателей)
+    int width, height;
+    int hero_x, hero_y;
+    int mirror_active;   // 1 — зеркало стоит, 0 — убрано
+    int mirror_vertical; // 1 — вертикальное, 0 — горизонтальное
+    int mirror_pos;      // координата разделителя
+    int d_x, d_y;        // координаты лестницы вниз D
+    int u_x, u_y;        // координаты лестницы вверх U
+    int has_d, has_u;    // флаги наличия D/U
+} Map;
 
 // заполняет массив дефолтными значениями в случае если не загрузится файл items
 void fillDefaultItems()
