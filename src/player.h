@@ -24,6 +24,18 @@ typedef struct {
     char name[MAX_NAME_LEN];
 } Relic;
 
+typedef struct {
+    int total_steps;
+    int resources_collected;
+    int heals_collected;
+    int monsters_killed;
+    int max_floor_reached;
+    int max_damage_dealt;
+    int max_damage_taken;
+    int best_floor_time_sec;
+    long total_play_seconds;
+} Stats;
+
 /* Игрок */
 typedef struct {
     char name[MAX_NAME_LEN];
@@ -35,18 +47,18 @@ typedef struct {
     int x, y;                          /* координаты на карте */
     int inventory[MAX_ITEMS];          /* ID предметов в слотах */
     Relic relic;                       /* активный талисман */
+    Stats stats;
 } Player;
 
-Player* createPlayer(void);            /* выделяет и заполняет */
-void freePlayer(Player* p);            /* освобождает с отладочным выводом */
-
-void printPlayerCard(Player* p,
-    char itemNames[][MAX_NAME_LEN],
-    int day, int hour);
-
+Player* createPlayer(void);
+void freePlayer(Player* p);
+void printPlayerCard(Player* p, char itemNames[][MAX_NAME_LEN], int day, int hour);
 void printPlayerHUD(Player* p, int floor, int day, int hour);
+void printPlayerStats(Player* p);
 
-void updateRelicName(Relic* r);        /* заполняет name по type */
+void updateRelicName(Relic* r);
 const char* relicDescription(RelicType type);
+
+void resetStats(Stats* s);
 
 #endif // PLAYER_H
