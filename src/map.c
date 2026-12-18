@@ -30,12 +30,18 @@ Map* createMap(int w, int h)
     m->u_x = m->u_y = -1;
     m->has_d = 0;
     m->has_u = 0;
+    m->entities = NULL;
     return m;
 }
 
 void freeMap(Map* m)
 {
     if (!m) return;
+    if (m->entities)
+    {
+        freeEntities(m->entities);
+        m->entities = NULL;
+    }
     for (int i = 0; i < m->height; i++)
         free(m->cells[i]);
     free(m->cells);
@@ -116,13 +122,6 @@ void generateFloor(Map* m, int floor_num)
                 m->cells[y][x] = FLOOR;
         }
 
-    int obs_pct = OBSTACLE_MIN_PCT +
-        rand() % (OBSTACLE_MAX_PCT - OBSTACLE_MIN_PCT + 1);
-    for (int y = 1; y < m->height - 1; y++)
-        for (int x = 1; x < m->width - 1; x++)
-            if (rand() % 100 < obs_pct)
-                m->cells[y][x] = (rand() % 2) ? TREE : ROCK;
-
     buildMirror(m);
 
     int sx = 1, sy = 1;
@@ -170,6 +169,12 @@ void generateFloor(Map* m, int floor_num)
             m->has_u = 1;
             placed_u = 1;
         }
+        if (floor_num % BOSS_EVERY_N_FLOOR == 0)
+        {
+            /* ставим X на клетки D и U */
+            if (m->has_d) m->cells[m->d_y][m->d_x] = CELL_GRILLE;
+            if (m->has_u) m->cells[m->u_y][m->u_x] = CELL_GRILLE;
+        }
     }
 
     int placed_s = 0;
@@ -212,9 +217,17 @@ void printMap(Map* m, Player* p, int floor_num)
         for (int x = 0; x < m->width; x++)
         {
             if (x == m->hero_x && y == m->hero_y)
+            {
                 putchar(HERO);
-            else
-                putchar(m->cells[y][x]);
+                continue;
+            }
+            Entity* e = findEntityAt(m->entities, x, y);
+            if (e)
+            {
+                putchar(e->symbol);
+                continue;
+            }
+            putchar(m->cells[y][x]);
         }
         putchar('\n');
     }
@@ -226,7 +239,8 @@ int canEnter(Map* m, int nx, int ny)
     if (nx <= 0 || ny <= 0 || nx >= m->width - 1 || ny >= m->height - 1)
         return 0;
     char c = m->cells[ny][nx];
-    if (c == WALL || c == TREE || c == ROCK) return 0;
+    if (c == WALL) return 0;
+    if (c == CELL_GRILLE) return 0;  /* решётка непроходима */
     if (m->mirror_active)
     {
         if (m->mirror_vertical) { if (nx >= m->mirror_pos) return 0; }
@@ -235,9 +249,22 @@ int canEnter(Map* m, int nx, int ny)
     return 1;
 }
 
+void openGrille(Map* m)
+{
+    if (!m) return;
+    if (m->has_d && m->cells[m->d_y][m->d_x] == CELL_GRILLE)
+        m->cells[m->d_y][m->d_x] = DOWN_STAIRS;
+    if (m->has_u && m->cells[m->u_y][m->u_x] == CELL_GRILLE)
+        m->cells[m->u_y][m->u_x] = UP_STAIRS;
+}
+
 int heroOnDownStairs(Map* m)
 {
-    return m->has_d && m->hero_x == m->d_x && m->hero_y == m->d_y;
+    if (!m->has_d) return 0;
+    if (m->hero_x != m->d_x || m->hero_y != m->d_y) return 0;
+    /* если решётка ещё стоит — выйти нельзя */
+    if (m->cells[m->d_y][m->d_x] == CELL_GRILLE) return 0;
+    return 1;
 }
 
 MoveResult tryMove(Map* m, int dx, int dy)
@@ -245,6 +272,12 @@ MoveResult tryMove(Map* m, int dx, int dy)
     int nx = m->hero_x + dx;
     int ny = m->hero_y + dy;
 
+    /* 1. Если в клетке есть живая сущность — взаимодействие */
+    Entity* e = findEntityAt(m->entities, nx, ny);
+    if (e)
+        return MOVE_INTERACT;
+
+    /* 2. Проверяем проходимость статичной карты */
     if (!canEnter(m, nx, ny)) return MOVE_BLOCKED;
 
     char target = m->cells[ny][nx];
@@ -252,19 +285,22 @@ MoveResult tryMove(Map* m, int dx, int dy)
     if (target == SWITCH)
     {
         removeMirror(m);
-        m->hero_x = nx; m->hero_y = ny;
+        m->cells[ny][nx] = FLOOR; /* стираем S с карты, клетка становится полом */
+        m->hero_x = nx;
+        m->hero_y = ny;
         return MOVE_SWITCH;
     }
 
     m->hero_x = nx; m->hero_y = ny;
 
-    if (m->has_u && nx == m->u_x && ny == m->u_y)
+    if (m->has_u && nx == m->u_x && ny == m->u_y &&
+        m->cells[ny][nx] != CELL_GRILLE)
         return MOVE_UPSTAIRS;
 
     return MOVE_OK;
 }
 
-/* =============== ВСПОМОГАТЕЛЬНОЕ: найти реликвию =============== */
+/* Найти реликвию*/
 
 static void tryFindRelic(Player* p)
 {
@@ -296,63 +332,71 @@ static void tryFindRelic(Player* p)
     }
 }
 
-/* =============== ГЛАВНАЯ ФУНКЦИЯ ПРИКЛЮЧЕНИЯ =============== */
-
 void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
     int* day, int* hour)
 {
-    /* допуск */
     if (!p) { printf("[!] Персонаж не создан.\n"); return; }
     if (p->stamina <= 0)
     {
-        printf("[!] Выносливость 0 — сначала отдохни.\n");
-        return;
+        printf("[!] Выносливость 0 — отдохни.\n"); return;
     }
     if (*hour == 2)
     {
-        printf("[!] 02:00 ночи — пора спать.\n");
-        return;
+        printf("[!] 02:00 ночи — пора спать.\n"); return;
     }
 
     int floor_num = 1;
     int w = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
     int h = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
     Map* m = createMap(w, h);
-    if (!m) { printf("[!] Не удалось выделить память под карту\n"); return; }
+    if (!m) { printf("[!] Нет памяти\n"); return; }
 
     generateFloor(m, floor_num);
+    m->entities = generateEntities(w, h, m->cells, floor_num,
+        m->hero_x, m->hero_y,
+        m->d_x, m->d_y, m->u_x, m->u_y,
+        m->mirror_active, m->mirror_vertical,
+        m->mirror_pos);
+
+    if (m->mirror_active) mirrorEntities(m->entities, m->width, m->height, m->mirror_vertical, m->mirror_pos);
+
+    char event[256] = "Начало похода.";
+    int collected_resources = 0;
+    int killed_monsters = 0;
+    int start_day = *day;
+    int start_hour = *hour;
 
     while (1)
     {
+        /* Render */
+        drawEntities(m->entities, m->cells);
         printMap(m, p, floor_num);
+        printf("Последнее событие: %s\n", event);
 
-        /* проверки на обморок */
-        if (p->stamina <= 0)
+        /* обморок */
+        if (p->stamina <= 0 || p->hp <= 0 || *hour == 2)
         {
-            printf("\n>>> Герой падает без сил! Спасательная служба несёт домой...\n");
             int penalty = p->gold / 2;
             p->gold -= penalty;
-            printf(">>> За услуги забрали %d золота. Осталось: %d\n",
-                penalty, p->gold);
+            printf("\n>>> Герой падает без сил! -%d золота. Домой...\n",
+                penalty);
+            writeAdventureReport(start_day, floor_num,
+                collected_resources,
+                killed_monsters, 0);
             freeMap(m);
-            return;
-        }
-        if (*hour == 2)
-        {
-            printf("\n>>> 02:00 ночи! Герой засыпает на ходу...\n");
-            int penalty = p->gold / 2;
-            p->gold -= penalty;
-            printf(">>> За услуги забрали %d золота. Осталось: %d\n",
-                penalty, p->gold);
-            freeMap(m);
+            *day = start_day + 1;
+            *hour = 8;
+            p->hp = p->max_hp;
+            p->stamina = p->max_stamina;
             return;
         }
 
+        /* Input */
         char c = readCommand();
         if (c == 0) continue;
 
-        Direction dir = DIR_OTHER;
         int dx = 0, dy = 0;
+        Direction dir = DIR_OTHER;
         switch (c)
         {
         case 'w': case 'W': dy = -1; dir = DIR_UP;    break;
@@ -361,73 +405,118 @@ void adventure(Player* p, char itemNames[][MAX_NAME_LEN],
         case 'd': case 'D': dx = 1; dir = DIR_RIGHT; break;
         case 'q': case 'Q': dir = DIR_QUIT; break;
         default:
-            printf("Неверная клавиша.\n");
+            strcpy(event, "Неверная клавиша.");
             continue;
         }
-        (void)dir;
 
         if (dir == DIR_QUIT)
         {
             if (heroOnDownStairs(m))
             {
                 printf("\n>>> Возвращаешься домой...\n");
+                writeAdventureReport(start_day, floor_num,
+                    collected_resources,
+                    killed_monsters, 1);
                 freeMap(m);
                 return;
             }
-            else
-            {
-                printf("\n>>> Здесь нет выхода вниз (нужна D).\n");
-                continue;
-            }
+            strcpy(event, "Здесь нет выхода (нужна D без решётки).");
+            continue;
         }
+
+        /* Update */
+        int old_monsters = killed_monsters;
 
         MoveResult r = tryMove(m, dx, dy);
 
-        if (r == MOVE_BLOCKED) continue;
-
-        /* стоимость шага */
-        int step_cost = STEP_STAMINA;
-        if (p->relic.type == RELIC_GREED_RING) step_cost = 2;
-        p->stamina -= step_cost;
-        if (p->stamina < 0) p->stamina = 0;
-
-        /* бонус Камня тролля */
-        if (p->relic.type == RELIC_TROLL_STONE && p->hp < p->max_hp)
-            p->hp += 1;
-
-        /* смена этажа */
-        if (r == MOVE_UPSTAIRS)
+        if (r == MOVE_BLOCKED)
         {
-            printf("\n>>> Поднимаешься на этаж выше...\n");
+            if (m->cells[m->hero_y + dy][m->hero_x + dx] == CELL_GRILLE)
+                strcpy(event, "Решётка! Победи Босса.");
+            else
+                strcpy(event, "Стена.");
+            continue;
+        }
 
-            /* расход стамины */
-            int floor_cost = FLOOR_STAMINA;
-            if (p->relic.type == RELIC_SPEED_BOOTS) floor_cost = 1;
-            p->stamina -= floor_cost;
+        if (r == MOVE_INTERACT)
+        {
+            int tx = m->hero_x + dx;
+            int ty = m->hero_y + dy;
+            Entity* e = findEntityAt(m->entities, tx, ty);
+
+            p->stamina -= INTERACT_STAMINA;
             if (p->stamina < 0) p->stamina = 0;
 
-            /* время */
-            (*hour) += FLOOR_TIME_HOURS;
-            if (*hour >= 24) { (*hour) %= 24; (*day)++; }
+            int was_alive = e->is_alive;
+            int was_heal = (e->type == ENT_HEAL);
+            interactWithEntity(m->entities, e, p, floor_num, itemNames, event);
 
-            /* награда золотом */
+            /* аптечка: герой шагает на клетку и подбирает */
+            if (was_heal && was_alive && !e->is_alive)
+            {
+                m->cells[ty][tx] = CELL_EMPTY;
+                m->hero_x = tx;
+                m->hero_y = ty;
+                continue;
+            }
+
+            /* дерево/камень: герой остаётся на месте */
+            if ((e->type == ENT_TREE || e->type == ENT_ROCK) &&
+                was_alive && !e->is_alive)
+            {
+                collected_resources++;
+                m->cells[ty][tx] = CELL_EMPTY;
+            }
+
+            /* монстр/босс: если убит — убираем */
+            if ((e->type == ENT_MONSTER || e->type == ENT_BOSS) &&
+                was_alive && !e->is_alive)
+            {
+                killed_monsters++;
+                m->cells[ty][tx] = CELL_EMPTY;
+                if (e->is_boss)
+                {
+                    openGrille(m);
+                    strcat(event, " Решётка открыта!");
+                }
+            }
+            continue;
+        }
+
+        /* обычный ход */
+        p->stamina -= STEP_STAMINA;
+        if (p->stamina < 0) p->stamina = 0;
+
+        if (r == MOVE_SWITCH)
+            strcpy(event, "Переключатель! Зеркало исчезло.");
+
+        if (r == MOVE_UPSTAIRS)
+        {
             int reward = GOLD_PER_FLOOR * floor_num;
-            if (p->relic.type == RELIC_GREED_RING) reward *= 2;
             p->gold += reward;
-            printf(">>> Награда за этаж: +%d золота (всего %d).\n",
-                reward, p->gold);
+            (*hour)++;
+            if (*hour >= 24) { *hour %= 24; (*day)++; }
+            p->stamina -= FLOOR_STAMINA;
+            if (p->stamina < 0) p->stamina = 0;
 
-            /* новая карта */
+            sprintf(event, "Этаж %d! +%d золота.", floor_num + 1, reward);
+
             floor_num++;
             freeMap(m);
             int nw = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
             int nh = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
             m = createMap(nw, nh);
-            if (!m) { printf("[!] Не удалось выделить память\n"); return; }
+            if (!m) { printf("[!] Нет памяти\n"); return; }
             generateFloor(m, floor_num);
-
-            /* поиск реликвии */
+            m->entities = generateEntities(nw, nh, m->cells, floor_num,
+                m->hero_x, m->hero_y,
+                m->d_x, m->d_y, m->u_x, m->u_y,
+                m->mirror_active,
+                m->mirror_vertical,
+                m->mirror_pos);
+            /* реликвия из лабы 5 */
             tryFindRelic(p);
         }
+        (void)old_monsters;
     }
 }
