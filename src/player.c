@@ -44,13 +44,12 @@ Player* createPlayer(void)
     p->max_hp = PLAYER_START_HP;
     p->hp = p->max_hp;
     p->max_stamina = PLAYER_START_STAMINA;
-    p->attack = 5;
-    p->defense = 2;
     p->stamina = p->max_stamina;
     p->gold = PLAYER_START_GOLD;
+    p->attack = 5;
+    p->defense = 2;
     p->x = 0; p->y = 0;
 
-    /* стартовый инвентарь */
     int startInv[MAX_ITEMS] = { 0, 2, 8, 5, 1, 8, 3, 5, 4, 2 };
     for (int i = 0; i < MAX_ITEMS; i++)
         p->inventory[i] = startInv[i];
@@ -58,13 +57,54 @@ Player* createPlayer(void)
     p->relic.type = RELIC_NONE;
     updateRelicName(&p->relic);
 
+    resetStats(&p->stats);   /* новый герой — статистика с нуля */
+
     printf("[+] Персонаж %s создан (адрес %p)\n", p->name, (void*)p);
     return p;
+}
+
+void printPlayerStats(Player* p)
+{
+    if (!p) { printf("[!] Персонаж не создан.\n"); return; }
+
+    setColor(14);
+    printf("====== СТАТИСТИКА ======\n");
+    setColor(7);
+    printf("Игрок: %s\n", p->name);
+    printf("Шагов сделано: %d\n", p->stats.total_steps);
+    printf("Ресурсов добыто: %d\n", p->stats.resources_collected);
+    printf("Аптечек собрано: %d\n", p->stats.heals_collected);
+    printf("Монстров побеждено: %d\n", p->stats.monsters_killed);
+    printf("Макс. этаж: %d\n", p->stats.max_floor_reached);
+    printf("Макс. урон героя: %d\n", p->stats.max_damage_dealt);
+    printf("Макс. полученный урон: %d\n", p->stats.max_damage_taken);
+    if (p->stats.best_floor_time_sec > 0)
+        printf("Рекорд скорости этажа: %d сек\n", p->stats.best_floor_time_sec);
+    else
+        printf("Рекорд скорости этажа: —\n");
+    printf("Всего времени в игре: %ld сек (~%ld мин)\n",
+        p->stats.total_play_seconds,
+        p->stats.total_play_seconds / 60);
+}
+
+void resetStats(Stats* s)
+{
+    if (!s) return;
+    s->total_steps = 0;
+    s->resources_collected = 0;
+    s->heals_collected = 0;
+    s->monsters_killed = 0;
+    s->max_floor_reached = 0;
+    s->max_damage_dealt = 0;
+    s->max_damage_taken = 0;
+    s->best_floor_time_sec = 0;
+    s->total_play_seconds = 0;
 }
 
 void freePlayer(Player* p)
 {
     if (!p) return;
+    printPlayerStats(p);  /* требование: итоговая статистика перед free */
     printf("Память структуры по адресу %p освобождена\n", (void*)p);
     free(p);
 }
