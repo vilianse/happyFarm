@@ -2,8 +2,9 @@
 #define MAP_H
 
 #include "player.h"
+#include "entity.h"
 
-/* ======================= КОНСТАНТЫ КАРТЫ ======================= */
+/*Константы карты*/
 #define MAP_MIN_SIZE      5
 #define MAP_MAX_SIZE      30
 #define OBSTACLE_MIN_PCT  15
@@ -27,8 +28,6 @@
 #define MIRROR_WALL_H '-'
 #define SWITCH       'S'
 
-/* ======================= ПЕРЕЧИСЛЕНИЯ ======================= */
-
 /* Направление движения */
 typedef enum {
     DIR_NONE = 0,
@@ -40,7 +39,7 @@ typedef enum {
     DIR_OTHER
 } Direction;
 
-/* ======================= СТРУКТУРА КАРТЫ ======================= */
+/*Структура карты*/
 typedef struct {
     char** cells;
     int width, height;
@@ -51,9 +50,8 @@ typedef struct {
     int d_x, d_y;
     int u_x, u_y;
     int has_d, has_u;
+    EntityList* entities;
 } Map;
-
-/* ======================= ПРОТОТИПЫ ======================= */
 
 Map* createMap(int w, int h);
 void freeMap(Map* m);
@@ -72,6 +70,7 @@ typedef enum {
     MOVE_BLOCKED,
     MOVE_UPSTAIRS,      /* переход на новый этаж */
     MOVE_SWITCH         /* наступил на переключатель */
+    MOVE_INTERACT
 } MoveResult;
 
 MoveResult tryMove(Map* m, int dx, int dy);
