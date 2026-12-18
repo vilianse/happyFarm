@@ -417,6 +417,227 @@ void boardOfQuests()
 	printf("\n[+] Результат сохранён в output.txt\n");
 }
 
+Map* createMap(int w, int h)
+// Выделяет память под карту размером w×h
+{
+    Map* m = (Map*)malloc(sizeof(Map));
+    if (!m) return NULL;
+    m->width = w;
+    m->height = h;
+
+    // массив указателей на строки
+    m->cells = (char**)malloc(h * sizeof(char*));
+    if (!m->cells) { free(m); return NULL; }
+
+    // каждая строка — отдельный malloc
+    for (int i = 0; i < h; i++)
+    {
+        m->cells[i] = (char*)malloc(w * sizeof(char));
+        if (!m->cells[i])
+        {
+            // откат: освобождаем всё, что успели выделить
+            for (int k = 0; k < i; k++) free(m->cells[k]);
+            free(m->cells); free(m);
+            return NULL;
+        }
+    }
+
+    m->hero_x = 0; m->hero_y = 0;
+    m->mirror_active = 0;
+    m->mirror_vertical = 1;
+    m->mirror_pos = 0;
+    m->d_x = m->d_y = -1;
+    m->u_x = m->u_y = -1;
+    m->has_d = 0;
+    m->has_u = 0;
+    return m;
+}
+
+void freeMap(Map* m)
+// Освобождает память карты (в обратном порядке!)
+{
+    if (!m) return;
+    for (int i = 0; i < m->height; i++)
+        free(m->cells[i]);   // сначала строки
+    free(m->cells);          // потом массив указателей
+    free(m);                 // потом саму структуру
+}
+
+void buildMirror(Map* m)
+// Строит зеркальную стену и отражает препятствия во второй половине
+{
+    int vertical = (m->width >= m->height) ? 1 : 0;
+    m->mirror_vertical = vertical;
+    m->mirror_active = 1;
+
+    if (vertical)
+    {
+        int mid = m->width / 2;
+        m->mirror_pos = mid;
+
+        // разделитель по всей высоте
+        for (int y = 0; y < m->height; y++)
+            m->cells[y][mid] = MIRROR_WALL;
+
+        // зеркальное отражение препятствий: столбец x → 2*mid - x
+        for (int y = 0; y < m->height; y++)
+            for (int x = 1; x < mid; x++)
+            {
+                int mx = 2 * mid - x;
+                if (mx < m->width - 1)
+                {
+                    char c = m->cells[y][x];
+                    if (c == TREE || c == ROCK || c == WALL)
+                        m->cells[y][mx] = c;
+                }
+            }
+    }
+    else
+    {
+        int mid = m->height / 2;
+        m->mirror_pos = mid;
+
+        for (int x = 0; x < m->width; x++)
+            m->cells[mid][x] = MIRROR_WALL_H;
+
+        // зеркальное отражение: строка y → 2*mid - y
+        for (int x = 0; x < m->width; x++)
+            for (int y = 1; y < mid; y++)
+            {
+                int my = 2 * mid - y;
+                if (my < m->height - 1)
+                {
+                    char c = m->cells[y][x];
+                    if (c == TREE || c == ROCK || c == WALL)
+                        m->cells[my][x] = c;
+                }
+            }
+    }
+}
+
+void removeMirror(Map* m)
+// Убирает стену-разделитель (после нажатия переключателя S)
+{
+    if (!m->mirror_active) return;
+    if (m->mirror_vertical)
+    {
+        for (int y = 0; y < m->height; y++)
+            if (m->cells[y][m->mirror_pos] == MIRROR_WALL)
+                m->cells[y][m->mirror_pos] = FLOOR;
+    }
+    else
+    {
+        for (int x = 0; x < m->width; x++)
+            if (m->cells[m->mirror_pos][x] == MIRROR_WALL_H)
+                m->cells[m->mirror_pos][x] = FLOOR;
+    }
+    m->mirror_active = 0;
+}
+
+void generateFloor(Map* m, int floor_num)
+// Генерирует новый этаж: стены, препятствия, зеркало, герой, D, U, S
+{
+    // 1. База: всё пол, границы — стены
+    for (int y = 0; y < m->height; y++)
+        for (int x = 0; x < m->width; x++)
+        {
+            if (x == 0 || y == 0 || x == m->width - 1 || y == m->height - 1)
+                m->cells[y][x] = WALL;
+            else
+                m->cells[y][x] = FLOOR;
+        }
+
+    // 2. Случайные препятствия 15–30%
+    int obs_pct = OBSTACLE_MIN_PCT +
+        rand() % (OBSTACLE_MAX_PCT - OBSTACLE_MIN_PCT + 1);
+    for (int y = 1; y < m->height - 1; y++)
+        for (int x = 1; x < m->width - 1; x++)
+            if (rand() % 100 < obs_pct)
+                m->cells[y][x] = (rand() % 2) ? TREE : ROCK;
+
+    // 3. Зеркальная комната
+    buildMirror(m);
+
+    // 4. Герой — в первой половине, на свободной клетке
+    int sx = 1, sy = 1;
+    int tries = 0;
+    do {
+        if (m->mirror_vertical)
+        {
+            sx = 1 + rand() % (m->mirror_pos - 1);
+            sy = 1 + rand() % (m->height - 2);
+        }
+        else
+        {
+            sx = 1 + rand() % (m->width - 2);
+            sy = 1 + rand() % (m->mirror_pos - 1);
+        }
+        tries++;
+    } while (m->cells[sy][sx] != FLOOR && tries < 1000);
+    m->hero_x = sx;
+    m->hero_y = sy;
+
+    // 5. Лестница вниз D — под персонажем на старте этажа
+    m->d_x = sx;
+    m->d_y = sy;
+    m->has_d = 1;
+    m->cells[sy][sx] = DOWN_STAIRS;
+
+    // 6. Лестница вверх U — минимум одна, не на клетке D
+    m->has_u = 0;
+    m->u_x = -1;
+    m->u_y = -1;
+    int placed_u = 0;
+    for (int attempt = 0; attempt < 2000 && !placed_u; attempt++)
+    {
+        int ux, uy;
+        if (m->mirror_vertical)
+        {
+            ux = 1 + rand() % (m->mirror_pos - 1);
+            uy = 1 + rand() % (m->height - 2);
+        }
+        else
+        {
+            ux = 1 + rand() % (m->width - 2);
+            uy = 1 + rand() % (m->mirror_pos - 1);
+        }
+        if (m->cells[uy][ux] == FLOOR &&
+            !(ux == m->d_x && uy == m->d_y))
+        {
+            m->cells[uy][ux] = UP_STAIRS;
+            m->u_x = ux;
+            m->u_y = uy;
+            m->has_u = 1;
+            placed_u = 1;
+        }
+    }
+
+    // 7. Переключатель S — не на D и не на U
+    int placed_s = 0;
+    for (int attempt = 0; attempt < 2000 && !placed_s; attempt++)
+    {
+        int sx2, sy2;
+        if (m->mirror_vertical)
+        {
+            sx2 = 1 + rand() % (m->mirror_pos - 1);
+            sy2 = 1 + rand() % (m->height - 2);
+        }
+        else
+        {
+            sx2 = 1 + rand() % (m->width - 2);
+            sy2 = 1 + rand() % (m->mirror_pos - 1);
+        }
+        if (m->cells[sy2][sx2] == FLOOR &&
+            !(sx2 == m->d_x && sy2 == m->d_y) &&
+            !(sx2 == m->u_x && sy2 == m->u_y))
+        {
+            m->cells[sy2][sx2] = SWITCH;
+            placed_s = 1;
+        }
+    }
+    (void)floor_num; // параметр оставлен для расширения
+}
+
 //выводим меню в отдельную функцию
 void main_menu()
 {
