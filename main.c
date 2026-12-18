@@ -726,6 +726,78 @@ int tryMove(Map* m, int dx, int dy, int* floor_num)
     return 0;
 }
 
+void tower()
+// Главный цикл игры в башне
+{
+    int floor_num = 1;
+    int w = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
+    int h = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
+    Map* m = createMap(w, h);
+    if (!m) { printf("[!] Не удалось выделить память под карту\n"); return; }
+
+    generateFloor(m, floor_num);
+
+    while (1)
+    {
+        printMap(m, floor_num);
+
+        // читаем ход игрока надёжно, через строку
+        char c = 0;
+        printf("Ход> ");
+        char line[64];
+        if (fgets(line, sizeof(line), stdin) == NULL) continue;
+        for (int i = 0; line[i]; i++)
+        {
+            if (line[i] != ' ' && line[i] != '\t' &&
+                line[i] != '\n' && line[i] != '\r')
+            {
+                c = line[i];
+                break;
+            }
+        }
+        if (c == 0) continue;
+
+        int dx = 0, dy = 0;
+        switch (c)
+        {
+        case 'w': case 'W': dy = -1; break;
+        case 's': case 'S': dy = 1; break;
+        case 'a': case 'A': dx = -1; break;
+        case 'd': case 'D': dx = 1; break;
+        case 'q': case 'Q':
+            // Q работает только если герой стоит на D
+            if (heroOnDownStairs(m))
+            {
+                printf("\n>>> Возвращаешься домой...\n");
+                freeMap(m);
+                return;
+            }
+            else
+            {
+                printf("\n>>> Здесь нет выхода вниз (нужна D).\n");
+                continue;
+            }
+        default:
+            printf("Неверная клавиша.\n");
+            continue;
+        }
+
+        int result = tryMove(m, dx, dy, &floor_num);
+
+        if (result == 1)
+        {
+            // переход на новый этаж по U
+            printf("\n>>> Поднимаешься на этаж выше...\n");
+            freeMap(m);   // старую карту обязательно освобождаем
+            int nw = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
+            int nh = MAP_MIN_SIZE + rand() % (MAP_MAX_SIZE - MAP_MIN_SIZE + 1);
+            m = createMap(nw, nh);
+            if (!m) { printf("[!] Не удалось выделить память\n"); return; }
+            generateFloor(m, floor_num);
+        }
+    }
+}
+
 //выводим меню в отдельную функцию
 void main_menu()
 {
@@ -747,6 +819,7 @@ void main_menu()
 		printf(" [7] Поиск предмета в рюкзаке по названию \n");
 		printf(" [8] Записать состояние в дневник фермера \n");
 		printf(" [9] Доска объявлений \n");
+		printf(" [10] Отправиться в приключение (Башня) \n");
 		int choice = readInt();
 		switch (choice)
 		{
@@ -815,6 +888,12 @@ void main_menu()
 		{
 			system("cls");
 			boardOfQuests();
+			break;
+		}
+		case(10):
+		{
+			system("cls");
+			tower(); 
 			break;
 		}
 		default: printf("Не вырный пункт меню!\n"); system("cls");break; //добавила очистку и получилось приклоно
