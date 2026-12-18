@@ -3,14 +3,12 @@
 
 #include "utils.h"
 
-/* ======================= КОНСТАНТЫ ПЕРСОНАЖА ======================= */
+/* Константы перса */
 #define PLAYER_START_HP        100
 #define PLAYER_START_STAMINA   50
 #define PLAYER_START_GOLD      50
 #define SLEEP_RESTORE_HP       100
 #define SLEEP_RESTORE_STAMINA  100
-
-/* ======================= ПЕРЕЧИСЛЕНИЯ ======================= */
 
 /* Тип реликвии */
 typedef enum {
@@ -32,12 +30,12 @@ typedef struct {
     int hp, max_hp;
     int stamina, max_stamina;
     int gold;
+    int attack;
+    int defense;
     int x, y;                          /* координаты на карте */
     int inventory[MAX_ITEMS];          /* ID предметов в слотах */
     Relic relic;                       /* активный талисман */
 } Player;
-
-/* ======================= ПРОТОТИПЫ ======================= */
 
 Player* createPlayer(void);            /* выделяет и заполняет */
 void freePlayer(Player* p);            /* освобождает с отладочным выводом */
