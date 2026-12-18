@@ -44,6 +44,8 @@ Player* createPlayer(void)
     p->max_hp = PLAYER_START_HP;
     p->hp = p->max_hp;
     p->max_stamina = PLAYER_START_STAMINA;
+    p->attack = 5;
+    p->defense = 2;
     p->stamina = p->max_stamina;
     p->gold = PLAYER_START_GOLD;
     p->x = 0; p->y = 0;
