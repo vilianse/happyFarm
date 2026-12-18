@@ -16,6 +16,7 @@
 int readInt(void);                       /* читает целое, -1 при ошибке */
 char readCommand(void);                  /* читает первую непробельную букву */
 void readString(char* buf, int size);    /* читает строку, обрезает \r\n */
+void writeAdventureReport(int start_day, int final_floor, int resources, int monsters, int success);
 
 /* Строки */
 void toLowerRussian(char* str);          /* русские буквы в нижний регистр */
