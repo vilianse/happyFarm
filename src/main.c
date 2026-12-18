@@ -1,7 +1,10 @@
 #define _CRT_SECURE_NO_WARNINGS
+#include <windows.h>
+#include <time.h>
 #include "utils.h"
 #include "player.h"
 #include "map.h"
+#include "save.h"
 
 // Перечисление меню (чтобы все было по красоте, а не какие-то цифорки)
 typedef enum {
@@ -18,7 +21,10 @@ typedef enum {
     MENU_SEARCH,
     MENU_DIARY,
     MENU_QUESTS,
-    MENU_ADVENTURE
+    MENU_ADVENTURE,
+    MENU_SAVE,
+    MENU_LOAD,
+    MENU_STATS
 } MenuItem;
 
 // Состояние мира (день, час и т.д.)
@@ -48,6 +54,9 @@ static void printMenu(void)
     printf(" [11] Записать дневник\n");
     printf(" [12] Доска объявлений\n");
     printf(" [13] Отправиться в приключение (Башня)\n");
+    printf(" [14] Сохранить персонажа\n");
+    printf(" [15] Загрузить персонажа\n");
+    printf(" [16] Показать статистику\n");
 }
 
 static int isNight(int hour) { return hour == 2; }
@@ -292,56 +301,125 @@ static void handleAdventure(GameState* gs)
     adventure(gs->player, gs->itemNames, &gs->day, &gs->hour);
 }
 
-static void mainMenu(void)
+static void handleSave(GameState* gs)
 {
+    if (!gs->player) { printf("[!] Персонаж не создан.\n"); return; }
+
+    int ok1 = savePlayerText(gs->player, SAVE_TXT_FILE, gs->day, gs->hour);
+    int ok2 = savePlayerBinary(gs->player, SAVE_BIN_FILE, gs->day, gs->hour);
+
+    if (ok1 && ok2)
+    {
+        long szTxt = fileSize(SAVE_TXT_FILE);
+        long szBin = fileSize(SAVE_BIN_FILE);
+        printf("\n=== Сводка по размерам ===\n");
+        printf("save.txt (текст)   : %ld байт\n", szTxt);
+        printf("save.bin (бинарный): %ld байт\n", szBin);
+        if (szTxt > 0 && szBin > 0)
+        {
+            double ratio = 100.0 * (double)szBin / (double)szTxt;
+            printf("Бинарный занимает %.1f%% от текстового\n", ratio);
+        }
+    }
+    else
+        printf("[!] Не все форматы сохранены.\n");
+}
+
+static void handleLoad(GameState* gs)
+{
+    if (gs->player)
+    {
+        freePlayer(gs->player);
+        gs->player = NULL;
+    }
+    int loaded = 0;
+    if (fileSize(SAVE_BIN_FILE) > 0)
+        loaded = loadPlayerBinary(&gs->player, SAVE_BIN_FILE, &gs->day, &gs->hour);
+    if (!loaded)
+        loaded = loadPlayerText(&gs->player, SAVE_TXT_FILE, &gs->day, &gs->hour);
+
+    if (loaded && gs->player)
+        printf("[+] Персонаж %s загружен.\n", gs->player->name);
+    else
+        printf("[!] Не удалось загрузить сохранение.\n");
+}
+
+static void handleStats(GameState* gs)
+{
+    if (!gs->player) { printf("[!] Персонаж не создан.\n"); return; }
+    printPlayerStats(gs->player);
+}
+
+static void mainMenu(GameState* gs)
+{
+    while (1)
+    {
+        if (gs->player)
+            printf("Фермер: %s\n", gs->player->name);
+        else
+            printf("Фермер: (не создан)\n");
+
+        printMenu();
+        int choice = readInt();
+        system("cls");
+
+        switch ((MenuItem)choice)
+        {
+        case MENU_EXIT: return;
+        case MENU_CREATE_PLAYER: handleCreatePlayer(gs); break;
+        case MENU_CARD:          handleCard(gs);         break;
+        case MENU_CLOCK:         handleClock(gs);        break;
+        case MENU_WAIT:          handleWait(gs);         break;
+        case MENU_SLEEP:         handleSleep(gs);        break;
+        case MENU_INVENTORY:     handleInventory(gs);    break;
+        case MENU_SWAP:          handleSwap(gs);         break;
+        case MENU_DROP:          handleDrop(gs);         break;
+        case MENU_CHECK_NEARBY:  handleCheckNearby(gs);  break;
+        case MENU_SEARCH:        handleSearch(gs);       break;
+        case MENU_DIARY:         handleDiary(gs);        break;
+        case MENU_QUESTS:        handleQuests(gs);       break;
+        case MENU_ADVENTURE:     handleAdventure(gs);    break;
+        case MENU_SAVE:          handleSave(gs);         break;
+        case MENU_LOAD:          handleLoad(gs);         break;
+        case MENU_STATS:         handleStats(gs);        break;
+        default:
+            printf("Неверный пункт меню.\n");
+            break;
+        }
+    }
+}
+
+int main(int argc, char* argv[])
+{
+    SetConsoleCP(65001);
+    SetConsoleOutputCP(65001);
+    SetConsoleTitleA("happy farm");
+    srand((unsigned)time(NULL));
+
     GameState gs;
     gs.day = 1;
     gs.hour = 8;
     gs.player = NULL;
     loadItems("items.txt", gs.itemNames);
 
-    while (1)
+    if (argc > 1)
     {
-        if (gs.player)
-            printf("Фермер: %s\n", gs.player->name);
+        const char* path = argv[1];
+        int loaded = 0;
+        size_t len = strlen(path);
+        if (len >= 4 && strcmp(path + len - 4, ".bin") == 0)
+            loaded = loadPlayerBinary(&gs.player, path, &gs.day, &gs.hour);
         else
-            printf("Фермер: (не создан)\n");
+            loaded = loadPlayerText(&gs.player, path, &gs.day, &gs.hour);
 
-        printMenu();
-        int choice = readInt();
-
-        system("cls");
-        switch ((MenuItem)choice)
-        {
-        case MENU_EXIT: goto done;
-        case MENU_CREATE_PLAYER: handleCreatePlayer(&gs); break;
-        case MENU_CARD:          handleCard(&gs);         break;
-        case MENU_CLOCK:         handleClock(&gs);        break;
-        case MENU_WAIT:          handleWait(&gs);         break;
-        case MENU_SLEEP:         handleSleep(&gs);        break;
-        case MENU_INVENTORY:     handleInventory(&gs);    break;
-        case MENU_SWAP:          handleSwap(&gs);         break;
-        case MENU_DROP:          handleDrop(&gs);         break;
-        case MENU_CHECK_NEARBY:  handleCheckNearby(&gs);  break;
-        case MENU_SEARCH:        handleSearch(&gs);       break;
-        case MENU_DIARY:         handleDiary(&gs);        break;
-        case MENU_QUESTS:        handleQuests(&gs);       break;
-        case MENU_ADVENTURE:     handleAdventure(&gs);    break;
-        default:
-            printf("Неверный пункт меню.\n");
-            break;
-        }
+        if (loaded && gs.player)
+            printf("[+] Автозагрузка: %s (персонаж %s)\n", path, gs.player->name);
+        else
+            printf("[!] Автозагрузка не удалась: %s\n", path);
     }
-done:
-    if (gs.player) freePlayer(gs.player);
-}
 
-int main(void)
-{
-    SetConsoleCP(65001);
-    SetConsoleOutputCP(65001);
-    SetConsoleTitleA("happy farm");
-    srand((unsigned)time(NULL));
-    mainMenu();
+    mainMenu(&gs);
+
+    if (gs.player) freePlayer(gs.player);
     return 0;
 }
